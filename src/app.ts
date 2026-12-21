@@ -5,6 +5,9 @@ import { ZodError } from 'zod';
 import { env } from "./config/env";
 import { AppError } from "./errors/app-error";
 import { authRoutes } from "./modules/auth/auth.routes";
+import {workspaceRoutes} from "./modules/workspaces/workspace.routes";
+import {columnRoutes} from "./modules/columns/column.routes";
+import {cardRoutes} from "./modules/cards/card.routes";
 
 export const app = Fastify({logger: env.NODE_ENV === 'development'});
 
@@ -45,3 +48,6 @@ app.setErrorHandler((error, _request, reply) => {
 app.get('/health', async () => ({ status: 'ok' }));
 
 app.register(authRoutes, { prefix: '/auth' });
+app.register(workspaceRoutes, {prefix: '/workspaces'});
+app.register(columnRoutes);
+app.register(cardRoutes);

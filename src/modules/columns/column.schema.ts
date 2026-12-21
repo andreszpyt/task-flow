@@ -13,8 +13,8 @@ export const createColumnSchema = z.object({
 });
 
 export const updateColumnSchema = z.object({
-    name: z.string().trim().min(1).max(60).optional(),
-    position: z.number().finite().optional()
+    name: z.string().trim().min(1).max(60).exactOptional(),
+    position: z.number().finite().exactOptional()
 })
 .refine((data) => data.name !== undefined || data.position !== undefined, {
     message: 'Provide at least one field to update'

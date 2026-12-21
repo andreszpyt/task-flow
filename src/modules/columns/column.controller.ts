@@ -1,6 +1,6 @@
 import type {ColumnService} from "./column.service";
 import type {FastifyReply, FastifyRequest} from "fastify";
-import {columnIdParamsSchema, createColumnSchema, workspaceIdParamsSchema} from "./column.schema";
+import {columnIdParamsSchema, createColumnSchema, updateColumnSchema, workspaceIdParamsSchema} from "./column.schema";
 
 export class ColumnController {
     constructor(private readonly columnService: ColumnService) {}
@@ -14,7 +14,7 @@ export class ColumnController {
 
     update = async (request: FastifyRequest, reply: FastifyReply) => {
         const { columnId } = columnIdParamsSchema.parse(request.params);
-        const data = createColumnSchema.parse(request.body);
+        const data = updateColumnSchema.parse(request.body);
         const column = await this.columnService.update(columnId, request.user.sub, data);
         return reply.status(200).send({ column });
     }

@@ -17,7 +17,7 @@ export class WorkspaceService {
     async getBoard(workspaceId: string, userId: string){
         await assertWorkspaceRole(this.workspaceRepository, workspaceId, userId);
 
-        const board = await this.workspaceRepository.findBoardById(userId)
+        const board = await this.workspaceRepository.findBoardById(workspaceId)
         if(!board) {
             throw new AppError('Workspace not found', 404);
         }
@@ -30,7 +30,7 @@ export class WorkspaceService {
 
         const targetUser = await this.workspaceRepository.findUserByEmail(input.email);
         if(!targetUser){
-            throw new AppError('User nor found', 404);
+            throw new AppError('User not found', 404);
         }
 
         const existingMember = await this.workspaceRepository.findMember(workspaceId, targetUser.id);
