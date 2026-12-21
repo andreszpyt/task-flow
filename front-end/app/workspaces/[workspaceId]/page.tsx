@@ -1,14 +1,38 @@
 'use client';
 
+import {
+    DndContext,
+    DragEndEvent,
+    DragOverlay,
+    DragStartEvent,
+    PointerSensor,
+    closestCorners,
+    useDroppable,
+    useSensor,
+    useSensors,
+} from '@dnd-kit/core';
+import {
+    SortableContext,
+    useSortable,
+    verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { ApiError, apiFetch, clearToken, getToken } from '../../../lib/api';
-import { Priority, WorkspaceBoard } from '../../../lib/types';
+import { applyCardMoveToBoard, computeCardMove } from '../../../lib/kanban';
+import { Card, Column, Priority, WorkspaceBoard } from '../../../lib/types';
 
 type BoardResponse = {
     workspace: WorkspaceBoard;
+};
+
+type MoveCardPayload = {
+    cardId: string;
+    columnId: string;
+    position: number;
 };
 
 const priorityStyles: Record<Priority, string> = {
@@ -17,6 +41,54 @@ const priorityStyles: Record<Priority, string> = {
     HIGH: 'bg-amber-950 text-amber-300',
     URGENT: 'bg-red-950 text-red-300',
 };
+
+function CardBody({ card }: { card: Card }) {
+    return (
+        <>
+            <h3 className="text-sm font-medium text-zinc-100">{card.title}</h3>
+            <div className="mt-2 flex items-center justify-between text-xs">
+        <span
+            className={`rounded px-1.5 py-0.5 font-medium ${priorityStyles[card.priority]}`}
+        >
+          {card.priority}
+        </span>
+                {card.estimateHours !== null && (
+                    <span className="text-zinc-500">{card.estimateHours}h</span>
+                )}
+            </div>
+        </>
+    );
+}
+
+function SortableCard({ card }: { card: Card }) {
+    const {
+        attributes,
+        listeners,
+        setNodeRef,
+        transform,
+        transition,
+        isDragging,
+    } = useSortable({ id: card.id });
+
+    const style = {
+        transform: CSS.Transform.toString(transform),
+        transition,
+    };
+
+    return (
+        <article
+            ref={setNodeRef}
+            style={style}
+            {...attributes}
+            {...listeners}
+            className={`cursor-grab touch-none rounded-lg border border-zinc-800 bg-zinc-950 p-3 active:cursor-grabbing ${
+                isDragging ? 'opacity-40' : ''
+            }`}
+        >
+            <CardBody card={card} />
+        </article>
+    );
+}
 
 type AddCardFormProps = {
     columnId: string;
@@ -60,6 +132,53 @@ function AddCardForm({ columnId, isPending, onCreate }: AddCardFormProps) {
     );
 }
 
+type KanbanColumnProps = {
+    column: Column;
+    isCreatingCard: boolean;
+    onCreateCard: (columnId: string, title: string) => Promise<unknown>;
+};
+
+function KanbanColumn({
+                          column,
+                          isCreatingCard,
+                          onCreateCard,
+                      }: KanbanColumnProps) {
+    const { setNodeRef, isOver } = useDroppable({ id: column.id });
+
+    return (
+        <section
+            ref={setNodeRef}
+            className={`w-72 shrink-0 rounded-xl border bg-zinc-900/70 p-3 transition-colors ${
+                isOver ? 'border-indigo-500' : 'border-zinc-800'
+            }`}
+        >
+            <div className="mb-3 flex items-center justify-between px-1">
+                <h2 className="text-sm font-semibold text-zinc-200">{column.name}</h2>
+                <span className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
+          {column.cards.length}
+        </span>
+            </div>
+
+            <SortableContext
+                items={column.cards.map((card) => card.id)}
+                strategy={verticalListSortingStrategy}
+            >
+                <div className="min-h-12 space-y-2">
+                    {column.cards.map((card) => (
+                        <SortableCard key={card.id} card={card} />
+                    ))}
+                </div>
+            </SortableContext>
+
+            <AddCardForm
+                columnId={column.id}
+                isPending={isCreatingCard}
+                onCreate={onCreateCard}
+            />
+        </section>
+    );
+}
+
 export default function WorkspaceBoardPage() {
     const params = useParams<{ workspaceId: string }>();
     const workspaceId = params.workspaceId;
@@ -69,6 +188,15 @@ export default function WorkspaceBoardPage() {
 
     const [hasToken, setHasToken] = useState(false);
     const [columnName, setColumnName] = useState('');
+    const [activeCard, setActiveCard] = useState<Card | null>(null);
+
+    const sensors = useSensors(
+        useSensor(PointerSensor, {
+            activationConstraint: {
+                distance: 5,
+            },
+        }),
+    );
 
     useEffect(() => {
         const token = getToken();
@@ -119,17 +247,87 @@ export default function WorkspaceBoardPage() {
         },
     });
 
+    const moveCard = useMutation({
+        // Offline, o padrão ('online') pausa a mutation em vez de falhar, e o rollback não rodaria
+        networkMode: 'always',
+        mutationFn: ({ cardId, columnId, position }: MoveCardPayload) =>
+            apiFetch(`/cards/${cardId}/move`, {
+                method: 'PATCH',
+                body: JSON.stringify({ columnId, position }),
+            }),
+        onMutate: async (move) => {
+            await queryClient.cancelQueries({ queryKey: ['workspace', workspaceId] });
+
+            const previousData = queryClient.getQueryData<BoardResponse>([
+                'workspace',
+                workspaceId,
+            ]);
+
+            if (previousData) {
+                queryClient.setQueryData<BoardResponse>(['workspace', workspaceId], {
+                    workspace: applyCardMoveToBoard(previousData.workspace, move),
+                });
+            }
+
+            return { previousData };
+        },
+        onError: (_error, _variables, context) => {
+            if (context?.previousData) {
+                queryClient.setQueryData(
+                    ['workspace', workspaceId],
+                    context.previousData,
+                );
+            }
+        },
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId] });
+        },
+    });
+
     function handleCreateColumn(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const trimmed = columnName.trim();
         if (!trimmed) return;
         createCard.reset();
+        moveCard.reset();
         createColumn.mutate(trimmed);
     }
 
     async function handleCreateCard(columnId: string, title: string) {
         createColumn.reset();
+        moveCard.reset();
         return createCard.mutateAsync({ columnId, title });
+    }
+
+    function handleDragStart(event: DragStartEvent) {
+        const activeId = String(event.active.id);
+        const found = workspace?.columns
+            .flatMap((col) => col.cards)
+            .find((card) => card.id === activeId);
+
+        setActiveCard(found ?? null);
+    }
+
+    function handleDragEnd(event: DragEndEvent) {
+        setActiveCard(null);
+
+        const { active, over } = event;
+        if (!over || !workspace) return;
+
+        const move = computeCardMove(
+            workspace.columns,
+            String(active.id),
+            String(over.id),
+        );
+        if (!move) return;
+
+        createColumn.reset();
+        createCard.reset();
+        moveCard.mutate({
+            cardId: move.cardId,
+            columnId: move.targetColumnId,
+            position: move.position,
+        });
     }
 
     if (!hasToken) {
@@ -141,16 +339,13 @@ export default function WorkspaceBoardPage() {
     }
 
     const workspace = boardQuery.data?.workspace;
-    const actionError = createColumn.error ?? createCard.error;
+    const actionError = createColumn.error ?? createCard.error ?? moveCard.error;
 
     return (
         <main className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
             <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 px-6 py-4">
                 <div className="flex items-center gap-4">
-                    <Link
-                        href="/"
-                        className="text-sm text-zinc-400 hover:text-zinc-200"
-                    >
+                    <Link href="/" className="text-sm text-zinc-400 hover:text-zinc-200">
                         ← Workspaces
                     </Link>
                     <h1 className="text-xl font-semibold">
@@ -199,59 +394,38 @@ export default function WorkspaceBoardPage() {
 
                 {workspace && workspace.columns.length === 0 && (
                     <p className="rounded-lg border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-400">
-                        Nenhuma coluna ainda. Crie "To Do", "Doing" e "Done" no topo.
+                        Nenhuma coluna ainda. Crie &quot;To Do&quot;, &quot;Doing&quot; e &quot;Done&quot; no topo.
                     </p>
                 )}
 
                 {workspace && workspace.columns.length > 0 && (
-                    <div className="flex items-start gap-4">
-                        {workspace.columns.map((column) => (
-                            <section
-                                key={column.id}
-                                className="w-72 shrink-0 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"
-                            >
-                                <div className="mb-3 flex items-center justify-between px-1">
-                                    <h2 className="text-sm font-semibold text-zinc-200">
-                                        {column.name}
-                                    </h2>
-                                    <span className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
-                    {column.cards.length}
-                  </span>
-                                </div>
-
-                                <div className="space-y-2">
-                                    {column.cards.map((card) => (
-                                        <article
-                                            key={card.id}
-                                            className="rounded-lg border border-zinc-800 bg-zinc-950 p-3"
-                                        >
-                                            <h3 className="text-sm font-medium text-zinc-100">
-                                                {card.title}
-                                            </h3>
-                                            <div className="mt-2 flex items-center justify-between text-xs">
-                        <span
-                            className={`rounded px-1.5 py-0.5 font-medium ${priorityStyles[card.priority]}`}
-                        >
-                          {card.priority}
-                        </span>
-                                                {card.estimateHours !== null && (
-                                                    <span className="text-zinc-500">
-                            {card.estimateHours}h
-                          </span>
-                                                )}
-                                            </div>
-                                        </article>
-                                    ))}
-                                </div>
-
-                                <AddCardForm
-                                    columnId={column.id}
-                                    isPending={createCard.isPending}
-                                    onCreate={handleCreateCard}
+                    <DndContext
+                        id="taskflow-board"
+                        sensors={sensors}
+                        collisionDetection={closestCorners}
+                        onDragStart={handleDragStart}
+                        onDragEnd={handleDragEnd}
+                        onDragCancel={() => setActiveCard(null)}
+                    >
+                        <div className="flex items-start gap-4">
+                            {workspace.columns.map((column) => (
+                                <KanbanColumn
+                                    key={column.id}
+                                    column={column}
+                                    isCreatingCard={createCard.isPending}
+                                    onCreateCard={handleCreateCard}
                                 />
-                            </section>
-                        ))}
-                    </div>
+                            ))}
+                        </div>
+
+                        <DragOverlay>
+                            {activeCard && (
+                                <article className="w-64 rotate-2 cursor-grabbing rounded-lg border border-indigo-500 bg-zinc-950 p-3 shadow-xl">
+                                    <CardBody card={activeCard} />
+                                </article>
+                            )}
+                        </DragOverlay>
+                    </DndContext>
                 )}
             </div>
         </main>
