@@ -5,7 +5,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "db:dev": "prisma dev",
-    "db:migrate": "prisma migrate dev"
+    "db:migrate": "prisma migrate dev",
+    "dev": "tsx watch src/server.ts"
   },
   "keywords": [],
   "author": "",
