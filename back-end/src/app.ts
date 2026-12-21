@@ -13,6 +13,7 @@ export const app = Fastify({logger: env.NODE_ENV === 'development'});
 
 app.register(cors, {
     origin: true,
+    methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'],
 });
 
 app.register(jwt, {
