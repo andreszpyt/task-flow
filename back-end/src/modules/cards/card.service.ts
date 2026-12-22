@@ -4,6 +4,7 @@ import type {WorkspaceRepository} from "../workspaces/workspace.repository";
 import type {CreateCardInput, MoveCardInput, UpdateCardInput} from "./card.schema";
 import {AppError} from "../../errors/app-error";
 import {assertWorkspaceRole} from "../workspaces/workspace-access";
+import { broadcastToWorkspace } from '../../lib/realtime';
 
 const POSITION_STEP = 1000;
 
@@ -21,11 +22,18 @@ export class CardService {
         await assertWorkspaceRole(this.workspaceRepository, column.workspaceId, userId, ['ADMIN', 'MEMBER']);
 
         const lastPosition = await this.cardRepository.findLastPosition(columnId);
-        return this.cardRepository.create({
+        const card = await this.cardRepository.create({
             ...input,
             columnId,
             position: lastPosition + POSITION_STEP
         });
+
+        broadcastToWorkspace(column.workspaceId, {
+            type: 'board:updated',
+            workspaceId: column.workspaceId
+        });
+
+        return card;
     }
 
     async update(cardId: string, userId: string, input: UpdateCardInput) {
@@ -35,7 +43,14 @@ export class CardService {
         }
 
         await assertWorkspaceRole(this.workspaceRepository, card.column.workspaceId, userId, ['ADMIN', 'MEMBER']);
-        return this.cardRepository.update(cardId, input);
+
+        const updated = await this.cardRepository.update(cardId, input);
+        broadcastToWorkspace(card.column.workspaceId, {
+            type: 'board:updated',
+            workspaceId: card.column.workspaceId
+        });
+
+        return updated;
     }
 
     async move(cardId: string, userId: string, input: MoveCardInput) {
@@ -55,7 +70,14 @@ export class CardService {
             throw new AppError('Cannot move card to a column in another workspace', 403);
         }
 
-        return this.cardRepository.move(cardId, input.columnId, input.position);
+        const moved = await this.cardRepository.move(cardId, input.columnId, input.position);
+
+        broadcastToWorkspace(card.column.workspaceId, {
+            type: 'board:updated',
+            workspaceId: card.column.workspaceId
+        });
+
+        return moved;
     }
 
     async delete(cardId: string, userId: string) {
@@ -66,6 +88,11 @@ export class CardService {
 
         await assertWorkspaceRole(this.workspaceRepository, card.column.workspaceId, userId, ['ADMIN', 'MEMBER']);
         await this.cardRepository.delete(cardId);
+
+        broadcastToWorkspace(card.column.workspaceId, {
+            type: 'board:updated',
+            workspaceId: card.column.workspaceId
+        });
     }
 
 }
