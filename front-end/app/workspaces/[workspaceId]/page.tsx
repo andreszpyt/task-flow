@@ -108,7 +108,6 @@ function AddCardForm({ columnId, isPending, onCreate }: AddCardFormProps) {
             await onCreate(columnId, trimmed);
             setTitle('');
         } catch {
-            // erro exibido no banner do quadro
         }
     }
 
@@ -189,6 +188,7 @@ export default function WorkspaceBoardPage() {
     const [hasToken, setHasToken] = useState(false);
     const [columnName, setColumnName] = useState('');
     const [activeCard, setActiveCard] = useState<Card | null>(null);
+    const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting');
 
     const sensors = useSensors(
         useSensor(PointerSensor, {
@@ -207,6 +207,51 @@ export default function WorkspaceBoardPage() {
         setHasToken(true);
     }, [router]);
 
+    useEffect(() => {
+        if (!hasToken || !workspaceId) return;
+
+        const token = getToken();
+        if (!token) return;
+
+        const apiUrl =
+            process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333';
+
+        const wsBaseUrl = apiUrl.replace(/^http/, 'ws');
+
+        const wsUrl = `${wsBaseUrl}/ws/workspaces/${workspaceId}?token=${encodeURIComponent(token)}`;
+
+        const socket = new WebSocket(wsUrl);
+
+        setWsStatus('connecting');
+
+        socket.onopen = () => {
+            console.log('WebSocket conectado!');
+            setWsStatus('connected');
+        };
+
+        socket.onmessage = (event) => {
+            console.log('Evento recebido:', event.data);
+
+            queryClient.invalidateQueries({
+                queryKey: ['workspace', workspaceId],
+            });
+        };
+
+        socket.onerror = (error) => {
+            console.error('Erro no WebSocket:', error);
+            setWsStatus('disconnected');
+        };
+
+        socket.onclose = () => {
+            console.log('WebSocket desconectado!');
+            setWsStatus('disconnected');
+        };
+
+        return () => {
+            socket.close();
+        };
+    }, [hasToken, workspaceId, queryClient]);
+
     const boardQuery = useQuery({
         queryKey: ['workspace', workspaceId],
         queryFn: () => apiFetch<BoardResponse>(`/workspaces/${workspaceId}`),
@@ -223,6 +268,7 @@ export default function WorkspaceBoardPage() {
             router.replace('/login');
         }
     }, [boardQuery.error, queryClient, router]);
+
 
     const createColumn = useMutation({
         mutationFn: (name: string) =>
@@ -352,6 +398,16 @@ export default function WorkspaceBoardPage() {
                         {workspace?.name ?? 'Carregando quadro...'}
                     </h1>
                 </div>
+
+                <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                        wsStatus === 'connected'
+                            ? 'bg-emerald-950 text-emerald-300'
+                            : 'bg-zinc-800 text-zinc-400'
+                    }`}
+                >
+                    {wsStatus === 'connected' ? '● Ao vivo' : '○ Offline'}
+                </span>
 
                 <form onSubmit={handleCreateColumn} className="flex gap-2">
                     <input
