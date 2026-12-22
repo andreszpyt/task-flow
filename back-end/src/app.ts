@@ -8,6 +8,8 @@ import { authRoutes } from "./modules/auth/auth.routes";
 import {workspaceRoutes} from "./modules/workspaces/workspace.routes";
 import {columnRoutes} from "./modules/columns/column.routes";
 import {cardRoutes} from "./modules/cards/card.routes";
+import websocket from '@fastify/websocket';
+import { realtimeRoutes } from './modules/realtime/realtime.routes';
 
 export const app = Fastify({logger: env.NODE_ENV === 'development'});
 
@@ -22,6 +24,8 @@ app.register(jwt, {
         expiresIn: '1d',
     },
 });
+
+app.register(websocket);
 
 app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ZodError) {
@@ -52,3 +56,5 @@ app.register(authRoutes, { prefix: '/auth' });
 app.register(workspaceRoutes, {prefix: '/workspaces'});
 app.register(columnRoutes);
 app.register(cardRoutes);
+
+app.register(realtimeRoutes);
