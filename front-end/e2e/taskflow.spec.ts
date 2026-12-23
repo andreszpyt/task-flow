@@ -72,7 +72,13 @@ test('user can register, create board, drag a card, and persist after reload', a
         targetBox.y + targetBox.height / 2,
         { steps: 12 },
     );
+    const moveSaved = page.waitForResponse(
+        (response) =>
+            response.request().method() === 'PATCH' &&
+            response.url().endsWith('/move'),
+    );
     await page.mouse.up();
+    expect((await moveSaved).ok()).toBe(true);
 
     await expect(doneColumn.getByText(cardTitle)).toBeVisible();
     await expect(todoColumn.getByText(cardTitle)).toHaveCount(0);

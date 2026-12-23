@@ -354,6 +354,8 @@ function WorkspaceBoardContent() {
             apiFetch(`/cards/${cardId}/move`, {
                 method: 'PATCH',
                 body: JSON.stringify({ columnId, position }),
+                // Conclui o envio mesmo se a página for recarregada ou fechada logo após o drop
+                keepalive: true,
             }),
         onMutate: async (move) => {
             await queryClient.cancelQueries({ queryKey: ['workspace', workspaceId] });
