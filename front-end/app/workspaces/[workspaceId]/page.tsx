@@ -20,7 +20,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, Suspense, useEffect, useState } from 'react';
 import { ApiError, apiFetch, clearToken, getToken } from '../../../lib/api';
 import { applyCardMoveToBoard, computeCardMove } from '../../../lib/kanban';
 import { Card, Column, Priority, WorkspaceBoard } from '../../../lib/types';
@@ -215,7 +215,24 @@ function KanbanColumn({
     );
 }
 
+function BoardLoading() {
+    return (
+        <main className="flex min-h-screen items-center justify-center bg-zinc-950 text-sm text-zinc-400">
+            Carregando...
+        </main>
+    );
+}
+
+// useParams() só existe em runtime, então precisa ficar dentro de um Suspense
 export default function WorkspaceBoardPage() {
+    return (
+        <Suspense fallback={<BoardLoading />}>
+            <WorkspaceBoardContent />
+        </Suspense>
+    );
+}
+
+function WorkspaceBoardContent() {
     const params = useParams<{ workspaceId: string }>();
     const workspaceId = params.workspaceId;
 
@@ -439,11 +456,7 @@ export default function WorkspaceBoardPage() {
     }
 
     if (!hasToken) {
-        return (
-            <main className="flex min-h-screen items-center justify-center bg-zinc-950 text-sm text-zinc-400">
-                Carregando...
-            </main>
-        );
+        return <BoardLoading />;
     }
 
     const workspace = boardQuery.data?.workspace;
