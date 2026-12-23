@@ -5,13 +5,17 @@ import type {CreateCardInput, MoveCardInput, UpdateCardInput} from "./card.schem
 import {AppError} from "../../errors/app-error";
 import {assertWorkspaceRole} from "../workspaces/workspace-access";
 import { broadcastToWorkspace } from '../../lib/realtime';
+import type { AiService } from '../ai/ai.service';
 
 const POSITION_STEP = 1000;
 
 export class CardService {
-    constructor(private readonly cardRepository: CardRepository,
-                private readonly columnRepository: ColumnRepository,
-                private readonly workspaceRepository: WorkspaceRepository) {}
+    constructor(
+        private readonly cardRepository: CardRepository,
+        private readonly columnRepository: ColumnRepository,
+        private readonly workspaceRepository: WorkspaceRepository,
+        private readonly aiService: AiService,
+    ) {}
 
     async create(columnId: string, userId: string, input: CreateCardInput){
         const column = await this.columnRepository.findById(columnId);
@@ -93,6 +97,32 @@ export class CardService {
             type: 'board:updated',
             workspaceId: card.column.workspaceId
         });
+    }
+
+    async analyze(cardId: string, userId: string) {
+        const card = await this.cardRepository.findByIdWithColumn(cardId);
+        if (!card) {
+            throw new AppError('Card not found', 404);
+        }
+
+        await assertWorkspaceRole(this.workspaceRepository, card.column.workspaceId, userId, [
+            'ADMIN',
+            'MEMBER',
+        ]);
+
+        const suggestion = await this.aiService.analyzeCard({
+            title: card.title,
+            description: card.description,
+        });
+
+        const updated = await this.cardRepository.applyAiSuggestion(cardId, suggestion);
+
+        broadcastToWorkspace(card.column.workspaceId, {
+            type: 'board:updated',
+            workspaceId: card.column.workspaceId,
+        });
+
+        return updated;
     }
 
 }

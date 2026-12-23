@@ -37,4 +37,10 @@ export class CardController {
         await this.cardService.delete(cardId, request.user.sub);
         return reply.status(204).send();
     };
+
+    analyze = async (request: FastifyRequest, reply: FastifyReply) => {
+        const { cardId } = cardIdParamsSchema.parse(request.params);
+        const card = await this.cardService.analyze(cardId, request.user.sub);
+        return reply.status(200).send({ card });
+    };
 }

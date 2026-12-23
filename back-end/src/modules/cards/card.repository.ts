@@ -1,5 +1,6 @@
 import { Priority } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import type { AiCardSuggestion } from '../ai/ai.schema';
 
 export class CardRepository {
     async findByIdWithColumn(id: string) {
@@ -13,6 +14,21 @@ export class CardRepository {
                     },
                 },
             },
+        });
+    }
+
+    async applyAiSuggestion(id: string, suggestion: AiCardSuggestion) {
+        return prisma.card.update({
+            where: { id },
+            data: {
+                priority: suggestion.priority,
+                estimateHours: suggestion.estimateHours,
+                subtasks: {
+                    deleteMany: {},
+                    create: suggestion.subtasks.map((title) => ({ title })),
+                },
+            },
+            include: { subtasks: true },
         });
     }
 
