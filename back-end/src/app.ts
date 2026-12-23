@@ -14,7 +14,7 @@ import { realtimeRoutes } from './modules/realtime/realtime.routes';
 export const app = Fastify({logger: env.NODE_ENV === 'development'});
 
 const allowedOrigins = env.CORS_ORIGIN
-    ? env.CORS_ORIGIN.split(',').map((origin) => origin.trim())
+    ? env.CORS_ORIGIN.split(',').map((origin) => origin.trim().replace(/\/+$/, ''))
     : ['http://localhost:3000'];
 
 app.register(cors, {
