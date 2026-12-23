@@ -281,6 +281,10 @@ function WorkspaceBoardContent() {
         socket.onopen = () => {
             console.log('WebSocket conectado!');
             setWsStatus('connected');
+            // Recupera mudanças salvas entre o carregamento do board e a conexão
+            queryClient.invalidateQueries({
+                queryKey: ['workspace', workspaceId],
+            });
         };
 
         socket.onmessage = (event) => {
