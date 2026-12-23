@@ -6,7 +6,9 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "db:dev": "prisma dev",
     "db:migrate": "prisma migrate dev",
-    "dev": "tsx watch src/server.ts"
+    "dev": "tsx watch src/server.ts",
+    "build": "prisma generate",
+    "start": "prisma migrate deploy && tsx src/server.ts"
   },
   "keywords": [],
   "author": "",
@@ -20,13 +22,13 @@
     "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.10",
     "fastify": "^5.12.10",
+    "prisma": "^6.19.3",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^26.6.12",
-    "prisma": "^6.19.3",
-    "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   },
   "engines": {

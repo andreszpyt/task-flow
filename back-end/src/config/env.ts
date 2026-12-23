@@ -8,6 +8,7 @@ const envSchema = z.object({
     JWT_SECRET: z.string().min(16, 'JWT_SECRET precisa ter no mínimo 16 caracteres'),
     OPENAI_API_KEY: z.string().trim().min(1).optional(),
     OPENAI_MODEL: z.string().trim().min(1).optional(),
+    CORS_ORIGIN: z.string().trim().min(1).optional()
 });
 
 const parsed = envSchema.safeParse(process.env);
