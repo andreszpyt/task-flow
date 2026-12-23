@@ -56,11 +56,29 @@ function CardBody({ card }: { card: Card }) {
                     <span className="text-zinc-500">{card.estimateHours}h</span>
                 )}
             </div>
+            {card.subtasks.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-zinc-400">
+                    {card.subtasks.map((subtask) => (
+                        <li
+                            key={subtask.id}
+                            className={subtask.completed ? 'line-through opacity-60' : ''}
+                        >
+                            {subtask.title}
+                        </li>
+                    ))}
+                </ul>
+            )}
         </>
     );
 }
 
-function SortableCard({ card }: { card: Card }) {
+type SortableCardProps = {
+    card: Card;
+    analyzingCardId: string | null;
+    onAnalyze: (cardId: string) => void;
+};
+
+function SortableCard({ card, analyzingCardId, onAnalyze }: SortableCardProps) {
     const {
         attributes,
         listeners,
@@ -86,6 +104,16 @@ function SortableCard({ card }: { card: Card }) {
             }`}
         >
             <CardBody card={card} />
+            <button
+                type="button"
+                // Evita que o clique no botão inicie o arraste do card
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => onAnalyze(card.id)}
+                disabled={analyzingCardId !== null}
+                className="mt-3 w-full cursor-pointer rounded-md border border-zinc-800 px-2 py-1 text-xs font-medium text-indigo-300 hover:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+                {analyzingCardId === card.id ? 'Analisando...' : '✨ Analisar com IA'}
+            </button>
         </article>
     );
 }
@@ -135,12 +163,16 @@ type KanbanColumnProps = {
     column: Column;
     isCreatingCard: boolean;
     onCreateCard: (columnId: string, title: string) => Promise<unknown>;
+    analyzingCardId: string | null;
+    onAnalyzeCard: (cardId: string) => void;
 };
 
 function KanbanColumn({
                           column,
                           isCreatingCard,
                           onCreateCard,
+                          analyzingCardId,
+                          onAnalyzeCard,
                       }: KanbanColumnProps) {
     const { setNodeRef, isOver } = useDroppable({ id: column.id });
 
@@ -164,7 +196,12 @@ function KanbanColumn({
             >
                 <div className="min-h-12 space-y-2">
                     {column.cards.map((card) => (
-                        <SortableCard key={card.id} card={card} />
+                        <SortableCard
+                            key={card.id}
+                            card={card}
+                            analyzingCardId={analyzingCardId}
+                            onAnalyze={onAnalyzeCard}
+                        />
                     ))}
                 </div>
             </SortableContext>
@@ -330,18 +367,35 @@ export default function WorkspaceBoardPage() {
         },
     });
 
+    const analyzeCard = useMutation({
+        mutationFn: (cardId: string) =>
+            apiFetch(`/cards/${cardId}/analyze`, {
+                method: 'POST',
+            }),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId] });
+        },
+    });
+
+    // Só limpa o erro: resetar durante a análise faria o card perder o "Analisando..."
+    function clearAnalyzeError() {
+        if (analyzeCard.isError) analyzeCard.reset();
+    }
+
     function handleCreateColumn(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const trimmed = columnName.trim();
         if (!trimmed) return;
         createCard.reset();
         moveCard.reset();
+        clearAnalyzeError();
         createColumn.mutate(trimmed);
     }
 
     async function handleCreateCard(columnId: string, title: string) {
         createColumn.reset();
         moveCard.reset();
+        clearAnalyzeError();
         return createCard.mutateAsync({ columnId, title });
     }
 
@@ -352,6 +406,13 @@ export default function WorkspaceBoardPage() {
             .find((card) => card.id === activeId);
 
         setActiveCard(found ?? null);
+    }
+
+    function handleAnalyzeCard(cardId: string) {
+        createColumn.reset();
+        createCard.reset();
+        moveCard.reset();
+        analyzeCard.mutate(cardId);
     }
 
     function handleDragEnd(event: DragEndEvent) {
@@ -369,6 +430,7 @@ export default function WorkspaceBoardPage() {
 
         createColumn.reset();
         createCard.reset();
+        clearAnalyzeError();
         moveCard.mutate({
             cardId: move.cardId,
             columnId: move.targetColumnId,
@@ -385,7 +447,11 @@ export default function WorkspaceBoardPage() {
     }
 
     const workspace = boardQuery.data?.workspace;
-    const actionError = createColumn.error ?? createCard.error ?? moveCard.error;
+    const actionError =
+        createColumn.error ?? createCard.error ?? moveCard.error ?? analyzeCard.error;
+    const analyzingCardId = analyzeCard.isPending
+        ? (analyzeCard.variables ?? null)
+        : null;
 
     return (
         <main className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
@@ -470,6 +536,8 @@ export default function WorkspaceBoardPage() {
                                     column={column}
                                     isCreatingCard={createCard.isPending}
                                     onCreateCard={handleCreateCard}
+                                    analyzingCardId={analyzingCardId}
+                                    onAnalyzeCard={handleAnalyzeCard}
                                 />
                             ))}
                         </div>
